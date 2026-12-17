@@ -37,11 +37,13 @@ export function RequirementAnswerCard({ session, onPreview }: { projectName?: st
 }
 
 /** In the chat while the interview is open. */
-export function RequirementWaiting() {
+export function RequirementWaiting({ session }: { session: RequirementSession | null }) {
+  const label = !session?.questions.length ? 'Preparing your questions'
+    : interviewQuestions(session).length ? 'Waiting for your answers' : 'Starting your build'
   return (
     <div className="rq-waiting" role="status" aria-live="polite">
       <span className="msg-spin" />
-      Waiting for your answers
+      {label}
     </div>
   )
 }
@@ -104,7 +106,7 @@ export function RequirementDialog({
     void onApprove().finally(() => { approving.current = false })
   }, [autoApprove, onApprove])
 
-  if (!question && !session.complete) return <div role="status" aria-live="polite">Preparing requirement questions...</div>
+  if (!question && !session.complete) return null
   if (!question) return error ? (
     <NeuDialog locked size="lg" className="rq-dialog" title="The build could not start" onClose={() => {}}
       footer={<NeuButton variant="accent" onClick={() => void onApprove()} disabled={busy || !approvable}>{busy ? 'Starting…' : 'Try again'}</NeuButton>}>

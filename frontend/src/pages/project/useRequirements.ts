@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { requirementsApi, type Project, type RequirementSession } from '../../api/projects'
+import { ApiClientError } from '../../auth/api'
 import { needsRequirementInterview } from './runUtils'
 import { hasUnansweredSetup } from '../../lib/requirements'
 
+const POLL_MS = 1500
+
+function transient(error: unknown) {
+  return !(error instanceof ApiClientError) || error.status >= 500 || [408, 409, 429].includes(error.status)
+}
+
 /**
- * The requirements interview for a project in the REQUIREMENTS stage: starts it once, records
+ * The requirements interview for a project in the REQUIREMENTS stage: starts it, records
  * answers, and approves (or fills in the recommended answers and approves). `onApproved` runs
  * after approval so the page can switch its layout.
  */
@@ -12,32 +19,41 @@ export function useRequirements(id: string, project: Project | null, setProject:
   const [requirements, setRequirements] = useState<RequirementSession | null>(null)
   const [requirementsBusy, setRequirementsBusy] = useState(false)
   const [requirementsError, setRequirementsError] = useState('')
+  const [startPending, setStartPending] = useState(false)
   const requirementsStarted = useRef<string | null>(null)
 
   useEffect(() => {
     if (!project || project.lifecycleStage !== 'REQUIREMENTS' || !needsRequirementInterview(project) || requirementsStarted.current === id) return
     requirementsStarted.current = id
     setRequirementsError('')
+    setStartPending(false)
     void requirementsApi.start(id).then(setRequirements).catch((error) => {
-      setRequirementsError(error instanceof Error ? error.message : 'Could not start requirements interview.')
+      if (transient(error)) setStartPending(true)
+      else setRequirementsError(error instanceof Error ? error.message : 'Could not start requirements interview.')
     })
   }, [id, project])
 
+  const waiting = requirements ? requirements.processing || requirements.artifactStatus === 'PENDING' : startPending
   useEffect(() => {
-    if (!requirements?.processing && requirements?.artifactStatus !== 'PENDING') return
+    if (!waiting) return
     let active = true
     let inFlight = false
     const timer = window.setInterval(() => {
       if (inFlight || requirementsBusy) return
       inFlight = true
       void requirementsApi.start(id).then((latest) => {
-        if (active) setRequirements(latest)
+        if (!active) return
+        setRequirements(latest)
+        setRequirementsError('')
+        setStartPending(false)
       }).catch((error) => {
-        if (active) setRequirementsError(error instanceof Error ? error.message : 'Requirements update is pending.')
+        if (!active || transient(error)) return
+        setRequirementsError(error instanceof Error ? error.message : 'Requirements update is pending.')
+        setStartPending(false)
       }).finally(() => { inFlight = false })
-    }, 1500)
+    }, POLL_MS)
     return () => { active = false; window.clearInterval(timer) }
-  }, [id, requirements?.processing, requirements?.artifactStatus, requirementsBusy])
+  }, [id, waiting, requirementsBusy])
 
   const answerRequirement = useCallback(async (questionId: string, selectedOption: string | null, otherText: string | null) => {
     setRequirementsBusy(true)

@@ -119,7 +119,7 @@ export function ChatColumn({
             </>}
           {rollbackError && <p className="ws-chat__error">{rollbackError}</p>}
           {sendError && <p className="ws-chat__error" role="alert">{sendError}</p>}
-          {project?.lifecycleStage === 'REQUIREMENTS' && needsRequirementInterview(project) && <RequirementWaiting />}
+          {project?.lifecycleStage === 'REQUIREMENTS' && needsRequirementInterview(project) && <RequirementWaiting session={requirements} />}
           <div ref={bottomRef} />
         </div>
       </div>
